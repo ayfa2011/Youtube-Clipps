@@ -1,0 +1,6 @@
+{
+  "name": "StoryClip",
+  "description": "Turn any YouTube video into a 2-minute vertical Story highlight reel with AI-picked moments and instant MP4 download.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
