@@ -241,9 +241,14 @@ async function startServer() {
     }
   );
 
+  app.get("/favicon.ico", (_req, res) => {
+    res.status(204).end();
+  });
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
+      root: __dirname,
       server: { middlewareMode: true },
       appType: "spa",
     });
@@ -252,6 +257,7 @@ async function startServer() {
     const distPath = path.resolve(__dirname, "dist");
     app.use(express.static(distPath));
     app.get("/{*path}", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
