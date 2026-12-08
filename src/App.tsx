@@ -77,6 +77,23 @@ export default function App() {
           "Cutting & framing 9:16 Story MP4 clips...",
         ];
 
+  const parseApiResponse = async (response: Response) => {
+    const contentType = response.headers.get("content-type") || "";
+    const text = await response.text();
+    if (!contentType.includes("application/json")) {
+      throw new Error(
+        `Unexpected response from server (HTTP ${response.status}). Please refresh the page and try again.`
+      );
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(
+        `Invalid server response (HTTP ${response.status}). Please try again.`
+      );
+    }
+  };
+
   const handleGenerateYouTube = async (overrideUrl?: string) => {
     const urlToUse = (overrideUrl ?? youtubeUrl).trim();
     if (!urlToUse) {
@@ -101,7 +118,7 @@ export default function App() {
         }),
       });
 
-      const data = await response.json();
+      const data = await parseApiResponse(response);
       if (!response.ok) {
         throw new Error(data.error || "Could not generate Story highlights.");
       }
@@ -153,7 +170,7 @@ export default function App() {
         body: formData,
       });
 
-      const data = await response.json();
+      const data = await parseApiResponse(response);
       if (!response.ok) {
         throw new Error(data.error || "Could not clip uploaded video.");
       }
@@ -205,7 +222,7 @@ export default function App() {
           maxSeconds,
         }),
       });
-      const data = await response.json();
+      const data = await parseApiResponse(response);
       if (!response.ok) {
         throw new Error(data.error || "Failed to update Story MP4.");
       }
