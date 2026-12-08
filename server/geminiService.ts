@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 
 export const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -128,12 +128,11 @@ export async function fetchYouTubeOEmbed(
   };
 }
 
-function isFatalApiError(err: unknown): boolean {
+function isAuthError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes("API_KEY_INVALID") ||
     msg.includes("PERMISSION_DENIED") ||
-    msg.includes("RESOURCE_EXHAUSTED") ||
     msg.includes("API key not valid")
   );
 }
@@ -147,7 +146,10 @@ export function formatFriendlyGeminiError(err: unknown): string {
     return "Gemini API permission denied. Please check your key in Settings > Secrets.";
   }
   if (msg.includes("RESOURCE_EXHAUSTED")) {
-    return "Gemini free-tier rate limit reached. Please wait a moment and try again.";
+    return "Gemini free-tier quota is currently full. Please wait ~30 seconds or check your Gemini API quota in Settings > Secrets.";
+  }
+  if (msg.includes("UNAVAILABLE") || msg.includes("503")) {
+    return "Gemini AI is experiencing temporary high demand. Please wait a few seconds and try again.";
   }
   return msg || "Failed to analyze video with Gemini AI.";
 }
@@ -312,76 +314,78 @@ STRICT RULES:
 2. Each individual highlight clip should be 12 to 45 seconds long with accurate startSeconds and endSeconds within the actual video.
 3. Keep storyHook punchy (4-7 words), caption concise (<= 14 words), and narrationScript natural (1-2 sentences) so the reel works smoothly as a Story.`;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              fileData: {
-                fileUri: meta.normalizedUrl,
-              },
-            },
-            { text: prompt },
-          ],
-        },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: highlightResponseSchema,
-      },
-    });
+  const attempts: Array<{
+    model: string;
+    mode: "video-direct" | "web-context";
+    toolMode: "none" | "urlContext";
+  }> = [
+    { model: "gemini-4-hydrogen", mode: "video-direct", toolMode: "none" },
+    { model: "gemini-3.1-flash-lite", mode: "video-direct", toolMode: "none" },
+    { model: "gemini-4-hydrogen", mode: "web-context", toolMode: "urlContext" },
+    { model: "gemini-3.1-flash-lite", mode: "web-context", toolMode: "none" },
+    { model: "gemini-4-hydrogen", mode: "web-context", toolMode: "none" },
+  ];
 
-    const parsed = JSON.parse((response.text || "{}").trim()) as {
-      overallHook?: string;
-      storySummary?: string;
-      highlights?: Array<Partial<HighlightSegment>>;
-    };
+  let lastError: unknown;
 
-    const { highlights, totalDurationSeconds } = sanitizeHighlights(
-      parsed.highlights || [],
-      cappedMax
-    );
-
-    if (highlights.length === 0) {
-      throw new Error("No highlight segments could be extracted.");
-    }
-
-    return {
-      videoTitle: meta.title,
-      channelName: meta.authorName,
-      overallHook: parsed.overallHook?.trim() || meta.title,
-      storySummary:
-        parsed.storySummary?.trim() ||
-        `Top highlights from ${meta.title} condensed for Stories.`,
-      highlights,
-      totalDurationSeconds,
-      analysisMethod: "video-direct",
-    };
-  } catch (err) {
-    if (isFatalApiError(err)) {
-      throw new Error(formatFriendlyGeminiError(err));
-    }
-
-    // Fallback: analyze via urlContext + googleSearch if direct video fileUri is unsupported for this video
+  for (let idx = 0; idx < attempts.length; idx++) {
+    const attempt = attempts[idx];
     try {
-      const fallbackResponse = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `${prompt}\n\nRespond ONLY with valid JSON matching keys: overallHook, storySummary, highlights (array of {title, storyHook, caption, reason, narrationScript, startSeconds, endSeconds}).`,
-        config: {
-          tools: [{ urlContext: {} }, { googleSearch: {} }],
-        },
-      });
+      const response =
+        attempt.mode === "video-direct"
+          ? await ai.models.generateContent({
+              model: attempt.model,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      fileData: {
+                        fileUri: meta.normalizedUrl,
+                      },
+                    },
+                    { text: prompt },
+                  ],
+                },
+              ],
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: highlightResponseSchema,
+                ...(attempt.model === "gemini-4-hydrogen"
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                  : {}),
+              },
+            })
+          : await ai.models.generateContent({
+              model: attempt.model,
+              contents:
+                attempt.toolMode === "urlContext"
+                  ? `${prompt}\n\nRespond ONLY with valid JSON matching keys: overallHook, storySummary, highlights (array of {title, storyHook, caption, reason, narrationScript, startSeconds, endSeconds}).`
+                  : prompt,
+              config: {
+                ...(attempt.toolMode === "urlContext"
+                  ? { tools: [{ urlContext: {} }] }
+                  : {
+                      responseMimeType: "application/json",
+                      responseSchema: highlightResponseSchema,
+                    }),
+                ...(attempt.model === "gemini-4-hydrogen"
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                  : {}),
+              },
+            });
 
-      const rawText = (fallbackResponse.text || "").trim();
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
+      const rawText = (response.text || "").trim();
+      const jsonText =
+        attempt.toolMode === "urlContext"
+          ? rawText.match(/\{[\s\S]*\}/)?.[0] || ""
+          : rawText;
+
+      if (!jsonText) {
         throw new Error("AI did not return structured highlight timestamps.");
       }
 
-      const parsed = JSON.parse(jsonMatch[0]) as {
+      const parsed = JSON.parse(jsonText) as {
         overallHook?: string;
         storySummary?: string;
         highlights?: Array<Partial<HighlightSegment>>;
@@ -393,7 +397,7 @@ STRICT RULES:
       );
 
       if (highlights.length === 0) {
-        throw new Error("Could not identify highlight clips for this video.");
+        throw new Error("No highlight segments could be extracted.");
       }
 
       return {
@@ -405,12 +409,29 @@ STRICT RULES:
           `Top highlights from ${meta.title} condensed for Stories.`,
         highlights,
         totalDurationSeconds,
-        analysisMethod: "web-context",
+        analysisMethod: attempt.mode,
       };
-    } catch (fallbackErr) {
-      throw new Error(formatFriendlyGeminiError(fallbackErr));
+    } catch (err) {
+      lastError = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[Gemini attempt ${idx + 1}/${attempts.length} (${attempt.model} ${attempt.mode}) failed]:`,
+        errMsg
+      );
+      if (isAuthError(err)) {
+        throw new Error(formatFriendlyGeminiError(err));
+      }
+      if (
+        errMsg.includes("RESOURCE_EXHAUSTED") ||
+        errMsg.includes("UNAVAILABLE") ||
+        errMsg.includes("503")
+      ) {
+        await new Promise((r) => setTimeout(r, 800 * (idx + 1)));
+      }
     }
   }
+
+  throw new Error(formatFriendlyGeminiError(lastError));
 }
 
 export async function analyzeUploadedVideoHighlights(
