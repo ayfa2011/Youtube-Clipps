@@ -101,41 +101,32 @@ async function fetchYouTubeFrames(
 ): Promise<string[]> {
   const candidates = [
     `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-    `https://i.ytimg.com/vi/${videoId}/1.jpg`,
-    `https://i.ytimg.com/vi/${videoId}/2.jpg`,
-    `https://i.ytimg.com/vi/${videoId}/3.jpg`,
+    `https://i.ytimg.com/vi/${videoId}/hq720.jpg`,
+    `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
     `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
   ];
 
-  const downloaded: string[] = [];
-  await Promise.all(
-    candidates.map(async (url, idx) => {
-      const target = path.join(jobDir, `frame_${idx}.jpg`);
-      const ok = await downloadImage(url, target);
-      if (ok) {
-        downloaded.push(target);
-      }
-    })
-  );
-
-  if (downloaded.length === 0) {
-    // Generate solid fallback dark slate canvas via ffmpeg
-    const fallbackImg = path.join(jobDir, "fallback.png");
-    await execFileAsync("ffmpeg", [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=#0f172a:s=1280x720:d=1",
-      "-frames:v",
-      "1",
-      fallbackImg,
-    ]);
-    return [fallbackImg];
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const target = path.join(jobDir, `cover_${idx}.jpg`);
+    const ok = await downloadImage(candidates[idx], target);
+    if (ok) {
+      return [target];
+    }
   }
 
-  // Keep consistent order
-  return downloaded.sort();
+  // Generate solid fallback dark slate canvas via ffmpeg
+  const fallbackImg = path.join(jobDir, "fallback.png");
+  await execFileAsync("ffmpeg", [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=#0f172a:s=1280x720:d=1",
+    "-frames:v",
+    "1",
+    fallbackImg,
+  ]);
+  return [fallbackImg];
 }
 
 async function concatMp4Segments(
@@ -246,17 +237,17 @@ export async function renderYouTubeStoryReel(
       "utf8"
     );
 
+    const phaseOffset = (i * 1.7).toFixed(2);
     const filterComplex = [
-      `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:4,eq=brightness=-0.30[bg]`,
-      `[0:v]scale=980:-2:force_original_aspect_ratio=decrease[fg]`,
+      `[0:v]crop=iw:min(ih\\,iw*9/16),scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=26:5,eq=brightness=-0.32[bg]`,
+      `[0:v]crop=iw:min(ih\\,iw*9/16),scale=1240:698:force_original_aspect_ratio=increase,crop=1000:562:'(iw-ow)/2+sin(t*0.75+${phaseOffset})*55':'(ih-oh)/2+cos(t*0.55+${phaseOffset})*28'[fg]`,
+      `color=c=#e11d48:s=1080x8:r=30:d=${segDuration}[bar]`,
       `[bg][fg]overlay=(W-w)/2:(H-h)/2[base]`,
-      `[base]drawbox=x=60:y=90:w=960:h=8:color=white@0.25:t=fill,` +
-        `drawbox=x=60:y=90:w=${Math.round(
-          (960 * (i + 1)) / highlights.length
-        )}:h=8:color=#e11d48:t=fill,` +
-        `drawtext=fontfile=${FONT_MONO}:textfile=${timeFile}:fontcolor=#fda4af:fontsize=28:x=(w-text_w)/2:y=145,` +
-        `drawtext=fontfile=${FONT_BOLD}:textfile=${hookFile}:fontcolor=white:fontsize=52:line_spacing=12:x=(w-text_w)/2:y=220:box=1:boxcolor=black@0.45:boxborderw=18,` +
-        `drawtext=fontfile=${FONT_BOLD}:textfile=${captionFile}:fontcolor=#f8fafc:fontsize=38:line_spacing=10:x=(w-text_w)/2:y=1480:box=1:boxcolor=black@0.65:boxborderw=20,` +
+      `[base]drawbox=x=0:y=72:w=1080:h=8:color=white@0.22:t=fill[track]`,
+      `[track][bar]overlay=x='-1080+1080*(t/${segDuration})':y=72:shortest=1,` +
+        `drawtext=fontfile=${FONT_MONO}:textfile=${timeFile}:fontcolor=#fda4af:fontsize=28:x=(w-text_w)/2:y=130,` +
+        `drawtext=fontfile=${FONT_BOLD}:textfile=${hookFile}:fontcolor=white:fontsize=50:line_spacing=12:x=(w-text_w)/2:y=205:box=1:boxcolor=black@0.48:boxborderw=18,` +
+        `drawtext=fontfile=${FONT_BOLD}:textfile=${captionFile}:fontcolor=#f8fafc:fontsize=38:line_spacing=10:x=(w-text_w)/2:y=1470:box=1:boxcolor=black@0.65:boxborderw=20,` +
         `fade=t=in:st=0:d=0.35,fade=t=out:st=${Math.max(
           0.5,
           segDuration - 0.35

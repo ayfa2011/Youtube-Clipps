@@ -125,7 +125,7 @@ export default function App() {
 
       const typed = data as StoryGenerationResponse;
       setResult(typed);
-      setPreviewTab("mp4");
+      setPreviewTab(typed.source === "youtube" ? "youtube" : "mp4");
       setPreviewClipUrl(typed.rendered.storyVideoUrl);
       setActiveClipIndex(0);
       setSelectedClipIds(typed.analysis.highlights.map((h) => h.id));
@@ -613,17 +613,6 @@ export default function App() {
                       <div className="flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
                         <button
                           type="button"
-                          onClick={() => setPreviewTab("mp4")}
-                          className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            previewTab === "mp4"
-                              ? "bg-white text-slate-900 shadow-xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Story MP4
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => setPreviewTab("youtube")}
                           className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             previewTab === "youtube"
@@ -632,6 +621,17 @@ export default function App() {
                           }`}
                         >
                           Live Clips
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTab("mp4")}
+                          className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            previewTab === "mp4"
+                              ? "bg-white text-slate-900 shadow-xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Story MP4
                         </button>
                       </div>
                     )}
@@ -701,31 +701,54 @@ export default function App() {
                   </div>
 
                   {/* Primary Download Action Row */}
-                  <div className="flex flex-wrap items-center gap-3">
-                    <a
-                      href={result.rendered.storyDownloadUrl}
-                      download
-                      className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-xs"
-                    >
-                      <Download className="w-4 h-4" />
-                      Download Story MP4 (
-                      {formatDuration(result.rendered.storyDurationSeconds)})
-                    </a>
-
-                    {result.source === "youtube" && selectionDirty && (
-                      <button
-                        type="button"
-                        disabled={isRerendering}
-                        onClick={handleRerenderSelection}
-                        className="inline-flex items-center gap-2 px-4 py-3.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href={result.rendered.storyDownloadUrl}
+                        download
+                        className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-xs"
                       >
-                        {isRerendering ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-4 h-4" />
-                        )}
-                        Update Story MP4
-                      </button>
+                        <Download className="w-4 h-4" />
+                        Download Story Reel MP4 (
+                        {formatDuration(result.rendered.storyDurationSeconds)})
+                      </a>
+
+                      {result.source === "youtube" && selectionDirty && (
+                        <button
+                          type="button"
+                          disabled={isRerendering}
+                          onClick={handleRerenderSelection}
+                          className="inline-flex items-center gap-2 px-4 py-3.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {isRerendering ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-4 h-4" />
+                          )}
+                          Update Story MP4
+                        </button>
+                      )}
+                    </div>
+                    {result.source === "youtube" && (
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        Preview the exact highlighted YouTube moments in{" "}
+                        <span className="font-medium text-slate-700">
+                          Live Clips
+                        </span>
+                        , or download the narrated HD Story Reel MP4 above. For
+                        an MP4 trimmed directly from raw footage, use{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInputMode("upload");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="underline underline-offset-2 text-slate-700 hover:text-rose-600 cursor-pointer"
+                        >
+                          Upload Video File
+                        </button>
+                        .
+                      </p>
                     )}
                   </div>
 

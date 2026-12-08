@@ -253,10 +253,16 @@ export function YouTubeStoryPlayer({
       </div>
 
       {/* Centered YouTube 16:9 Viewport Framed Inside 9:16 Story */}
-      <div className="absolute inset-0 flex items-center justify-center bg-slate-950">
+      <div className="absolute inset-0 flex items-center justify-center bg-slate-950 overflow-hidden">
+        <img
+          src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-45 pointer-events-none"
+        />
         <div
           ref={containerRef}
-          className="w-full aspect-video pointer-events-none"
+          className="relative z-0 w-full aspect-video pointer-events-none shadow-2xl"
         />
       </div>
 
